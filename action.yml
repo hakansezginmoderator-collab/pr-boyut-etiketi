@@ -1,0 +1,48 @@
+name: "PR Boyut Etiketi"
+description: "Pull request'leri değişen satır sayısına göre size/XS ... size/XL olarak etiketler."
+author: "hakansezginmoderator-collab"
+branding:
+  icon: "tag"
+  color: "purple"
+inputs:
+  token:
+    description: "GitHub token (pull-requests: write izni gerekli)"
+    default: ${{ github.token }}
+  xs: { description: "XS üst sınırı (satır)", default: "10" }
+  s:  { description: "S üst sınırı (satır)",  default: "50" }
+  m:  { description: "M üst sınırı (satır)",  default: "200" }
+  l:  { description: "L üst sınırı (satır)",  default: "500" }
+outputs:
+  size:
+    description: "Verilen etiket (ör. size/M)"
+    value: ${{ steps.calc.outputs.size }}
+runs:
+  using: "composite"
+  steps:
+    - id: calc
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        ADD: ${{ github.event.pull_request.additions }}
+        DEL: ${{ github.event.pull_request.deletions }}
+        XS: ${{ inputs.xs }}
+        S: ${{ inputs.s }}
+        M: ${{ inputs.m }}
+        L: ${{ inputs.l }}
+      run: |
+        if [ -z "$PR" ]; then echo "Bu action sadece pull_request olaylarında çalışır."; exit 0; fi
+        total=$(( ${ADD:-0} + ${DEL:-0} ))
+        if   [ "$total" -le "$XS" ]; then size=size/XS
+        elif [ "$total" -le "$S"  ]; then size=size/S
+        elif [ "$total" -le "$M"  ]; then size=size/M
+        elif [ "$total" -le "$L"  ]; then size=size/L
+        else size=size/XL; fi
+        echo "Toplam değişiklik: $total satır -> $size"
+        gh label create "$size" --repo "$REPO" --color 8250df --description "PR boyutu" --force >/dev/null
+        for old in size/XS size/S size/M size/L size/XL; do
+          [ "$old" != "$size" ] && gh pr edit "$PR" --repo "$REPO" --remove-label "$old" >/dev/null 2>&1 || true
+        done
+        gh pr edit "$PR" --repo "$REPO" --add-label "$size"
+        echo "size=$size" >> "$GITHUB_OUTPUT"
